@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payroll KG Data</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1b1f24; --muted: #5d6673; --line: #dfe3e8;
+    --accent: #2f5fd0; --accent-ink: #ffffff; --ok: #1f7a4d; --ok-bg: #e5f4ec; --bad: #b3261e; --bad-bg: #fbe9e7;
+    --warn: #8a5a00; --warn-bg: #fff4dc; --run: #2f5fd0; --run-bg: #e8eefc; --code: #f0f2f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171c; --panel: #1c2027; --text: #e6e9ee; --muted: #9aa4b2; --line: #2d333d;
+      --accent: #7aa2ff; --accent-ink: #0d1117; --ok: #6fd3a0; --ok-bg: #173326; --bad: #ff8a80; --bad-bg: #3a1d1b;
+      --warn: #f2c26b; --warn-bg: #3a2e14; --run: #7aa2ff; --run-bg: #1d2a46; --code: #232831;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 16px 24px; border-bottom: 1px solid var(--line); background: var(--panel);
+           display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; }
+  header span { color: var(--muted); }
+  header nav { margin-left: auto; display: flex; gap: 14px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  main { display: grid; grid-template-columns: minmax(320px, 420px) 1fr; gap: 16px; padding: 16px 24px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 12px 16px; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  main > section:first-child { align-self: start; position: sticky; top: 16px; }
+  @media (max-width: 900px) { main > section:first-child { position: static; } }
+  h2 { font-size: 14px; margin: 0 0 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  h3 { font-size: 14px; margin: 16px 0 6px; }
+  textarea { width: 100%; height: 360px; resize: vertical; padding: 10px; border-radius: 8px;
+             border: 1px solid var(--line); background: var(--code); color: var(--text);
+             font: 12px/1.45 ui-monospace, Consolas, monospace; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+  label.opt { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+  button { border: 1px solid var(--line); background: var(--panel); color: var(--text); padding: 7px 12px;
+           border-radius: 8px; cursor: pointer; font: inherit; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: wait; }
+  .steps { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .pill { padding: 3px 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--muted); }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+  .pill.bad { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
+  .pill.run { background: var(--run-bg); color: var(--run); border-color: transparent; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  td.num { font-variant-numeric: tabular-nums; }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; }
+  .kv div:nth-child(odd) { color: var(--muted); }
+  .note { padding: 8px 10px; border-radius: 8px; margin: 6px 0; font-size: 13px; }
+  .note.warn { background: var(--warn-bg); color: var(--warn); }
+  .note.bad { background: var(--bad-bg); color: var(--bad); }
+  .note.ok { background: var(--ok-bg); color: var(--ok); }
+  .empty { color: var(--muted); }
+  .scroll { overflow-x: auto; }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  .chain { font-size: 13px; }
+  .hidden { display: none !important; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button { border-color: transparent; background: transparent; color: var(--muted); }
+  .tabs button.active { background: var(--run-bg); color: var(--run); font-weight: 600; }
+  select, input.f { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel);
+                    color: var(--text); font: inherit; min-width: 0; }
+  #fddList { flex: 1; }
+  .tlist { display: flex; flex-direction: column; gap: 4px; }
+  .tlist button { display: flex; justify-content: space-between; gap: 8px; text-align: left; width: 100%; }
+  .tlist button.active { border-color: var(--accent); background: var(--run-bg); }
+  .tlist small { color: var(--muted); }
+  .badge { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--warn-bg); color: var(--warn); }
+  .form { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; align-items: center; }
+  .form label { color: var(--muted); }
+  .form label b { color: var(--bad); font-weight: 600; }
+  .form .hint { grid-column: 2; font-size: 12px; color: var(--muted); margin-top: -6px; }
+  @media (max-width: 600px) { .form { grid-template-columns: 1fr; } .form .hint { grid-column: 1; } }
+  textarea.json { height: 180px; }
+  pre.resp { background: var(--code); padding: 10px; border-radius: 8px; overflow-x: auto; font-size: 12px; margin: 6px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Payroll KG Data</h1>
+  <span>FDD &rarr; graph RAG + vector RAG &rarr; LLM data plan &rarr; generated data &rarr; API &rarr; DB checks</span>
+  <div class="tabs"><button class="active" data-tab="pipeline">Pipeline</button><button data-tab="data">Data entry</button></div>
+  <nav><a href="/docs" target="_blank">Swagger</a><a href="/api/ontology" target="_blank">Ontology</a></nav>
+</header>
+<main id="pipelineView">
+  <section>
+    <h2>FDD</h2>
+    <div class="row">
+      <select id="fddList" title="FDD documents saved in the fdd/ folder"><option value="">Saved FDDs...</option></select>
+      <button id="sample">Load sample</button>
+      <button id="pick">Upload...</button>
+      <input type="file" id="file" accept=".md,.txt,.docx,.pdf" hidden>
+    </div>
+    <div id="fddMsg" class="empty">Upload .md, .txt, .docx or .pdf. Uploads are saved to the fdd/ folder.</div>
+    <textarea id="fdd" spellcheck="false" placeholder="Loading sample FDD..."></textarea>
+    <div class="row">
+      <label class="opt"><input type="checkbox" id="offline"> Offline (no OpenAI)</label>
+      <label class="opt"><input type="checkbox" id="local"> Local graph (no Neo4j)</label>
+    </div>
+    <div class="row">
+      <button class="primary" id="runAll">Run all</button>
+      <button data-step="plan">1 Plan</button>
+      <button data-step="generate">2 Generate</button>
+      <button data-step="load">3 Load</button>
+      <button data-step="verify">4 Verify</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Results</h2>
+    <div class="steps" id="pills">
+      <span class="pill" data-p="plan">Plan</span><span class="pill" data-p="generate">Generate</span>
+      <span class="pill" data-p="load">Load</span><span class="pill" data-p="verify">Verify</span>
+    </div>
+    <div id="msg"></div>
+    <div id="planOut" class="empty">Run the pipeline to see the context, plan, data, API calls and DB checks.</div>
+    <div id="genOut"></div>
+    <div id="loadOut"></div>
+    <div id="verifyOut"></div>
+  </section>
+</main>
+<main id="dataView" class="hidden">
+  <section>
+    <h2>Tables</h2>
+    <p class="empty">In load order: a table comes after the tables it references. Rows = current count.</p>
+    <div class="tlist" id="tlist"><span class="empty">Loading...</span></div>
+  </section>
+  <section>
+    <h2 id="tTitle">Data entry</h2>
+    <div id="tBody" class="empty">Pick a table on the left.</div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const money = (v) => Number(v).toLocaleString(undefined, {maximumFractionDigits: 2});
+
+// ---------------------------------------------------------------- FDD documents
+function fddNote(text, kind) { $("fddMsg").className = kind ? `note ${kind}` : "empty"; $("fddMsg").textContent = text; }
+async function loadSample() {
+  $("fdd").value = await (await fetch("/api/pipeline/sample-fdd")).text();
+  $("fddList").value = ""; fddNote("Sample FDD: obbba_fdd.md");
+}
+async function refreshFdds(selected) {
+  const docs = await (await fetch("/api/fdd")).json();
+  $("fddList").innerHTML = '<option value="">Saved FDDs...</option>' +
+    docs.map((d) => `<option value="${esc(d.name)}">${esc(d.name)} (${Math.max(1, Math.round(d.bytes / 1024))} KB)</option>`).join("");
+  if (selected) $("fddList").value = selected;
+}
+async function openFdd(name) {
+  if (!name) return;
+  const r = await fetch(`/api/fdd/${encodeURIComponent(name)}`);
+  if (!r.ok) { fddNote(`Could not read ${name}: ${(await r.json()).detail?.detail || r.status}`, "bad"); return; }
+  $("fdd").value = await r.text(); fddNote(`Loaded ${name} (${$("fdd").value.length} characters)`, "ok");
+}
+function b64(buf) {
+  const b = new Uint8Array(buf); let s = "";
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+async function uploadFdd(file) {
+  const payload = {name: file.name, content_base64: b64(await file.arrayBuffer()), overwrite: false};
+  fddNote(`Uploading ${file.name}...`);
+  let r = await fetch("/api/fdd", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
+  if (r.status === 409 && confirm(`${file.name} already exists in fdd/. Replace it?`)) {
+    payload.overwrite = true;
+    r = await fetch("/api/fdd", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
+  }
+  const data = await r.json();
+  if (!r.ok) { fddNote(`Upload failed: ${data.detail?.detail || r.status}`, "bad"); return; }
+  $("fdd").value = data.text; await refreshFdds(data.name);
+  fddNote(`Saved fdd/${data.name} and loaded its text (${data.chars} characters)`, "ok");
+}
+$("sample").onclick = loadSample;
+$("pick").onclick = () => $("file").click();
+$("file").onchange = async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) await uploadFdd(f); };
+$("fddList").onchange = (e) => openFdd(e.target.value);
+loadSample(); refreshFdds();
+
+function pill(step, state) { document.querySelector(`[data-p="${step}"]`).className = "pill " + (state || ""); }
+function busy(on) { document.querySelectorAll("button").forEach((b) => (b.disabled = on)); }
+function body() { return {fdd_text: $("fdd").value, offline: $("offline").checked, local_graph: $("local").checked}; }
+
+async function call(path, payload) {
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"},
+                               body: payload ? JSON.stringify(payload) : null});
+  const data = await r.json();
+  if (!r.ok) throw new Error(`${r.status} ${data.detail?.error || ""}: ${data.detail?.detail || JSON.stringify(data.detail)}`);
+  return data;
+}
+
+function table(headers, rows) {
+  if (!rows.length) return '<p class="empty">none</p>';
+  return `<div class="scroll"><table><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr>` +
+    rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("") + "</table></div>";
+}
+
+function renderPlan(r) {
+  const p = r.plan, m = r.meta, c = r.context;
+  const notes = [];
+  if (m.note) notes.push(`<div class="note warn">${esc(m.note)}</div>`);
+  if (m.repair_errors?.length) notes.push(`<div class="note warn">Repair retry used: ${esc(m.repair_errors.join("; "))}</div>`);
+  if (m.dropped?.length) notes.push(`<div class="note bad">Dropped after repair: ${esc(m.dropped.join("; "))}</div>`);
+  if (m.normalised?.length) notes.push(`<div class="note warn">Normalised: ${esc(m.normalised.join("; "))}</div>`);
+  if (p.not_covered?.length) notes.push(`<div class="note bad">Not covered: ${esc(p.not_covered.join("; "))}</div>`);
+  $("planOut").className = "";
+  $("planOut").innerHTML = `
+    <h3>Context</h3>
+    <div class="kv">
+      <div>Graph</div><div>${esc(c.graph_backend)} &middot; seeds: ${esc(c.seeds.join(", "))}</div>
+      <div>Load order</div><div class="chain">${esc(c.load_order.join(" → "))}</div>
+      <div>Rules</div><div>${esc(c.rules.join(", "))}</div>
+      <div>KB (${esc(c.kb_method)})</div><div>${c.kb_chunks.map((k) => `${esc(k.label)} <span class="empty">${k.score}</span>`).join("<br>")}</div>
+    </div>
+    <h3>Data plan <span class="empty">(${esc(m.model)}, attempts ${m.attempts})</span></h3>
+    ${notes.join("")}
+    <div class="kv"><div>FDD</div><div>${esc(p.fdd_title)}</div><div>Year / employees</div><div>${p.data_year} / ${p.employee_count}</div>
+      <div>Pay calendars</div><div>${esc(p.pay_calendars.join(", "))}</div></div>
+    <h3>Dimensions (pairwise)</h3>
+    ${table(["Property", "Values", "Source"], p.dimensions.map((d) => [`<code>${esc(d.name)}</code>`, esc(d.values.join(", ")), esc(d.source.join(", "))]))}
+    <h3>Boundaries</h3>
+    ${table(["Measure", "Limit", "Filing status", "Values created", "Source"], p.boundaries.map((b) =>
+      [esc(b.measure), `<span class="num">${money(b.limit)}</span>`, esc(b.filing_status || "any"),
+       esc(b.values.map(money).join(" / ")), esc(b.source.join(", "))]))}
+    <h3>Special cases</h3>
+    ${table(["Kind", "Source", "Note"], p.special_cases.map((s) => [`<code>${esc(s.kind)}</code>`, esc(s.source.join(", ")), esc(s.note)]))}
+    <h3>Requirement map</h3>
+    ${table(["FDD id", "Covered by"], Object.entries(p.requirement_map).map(([k, v]) => [esc(k), esc(v)]))}`;
+}
+
+function renderGenerate(r) {
+  const warn = r.warnings.map((w) => `<div class="note warn">${esc(w)}</div>`).join("");
+  $("genOut").innerHTML = `<h3>Generated rows</h3>${warn}
+    ${table(["Class", "Rows"], Object.entries(r.summary).map(([k, v]) => [esc(k), `<span class="num">${v}</span>`]))}
+    <p class="empty">+ ${r.actions.length} API action(s): ${esc(r.actions.map((a) => `${a.action} ${a.paygroup_id} ${a.year}`).join(", "))}</p>
+    <h3>Where boundaries and cases landed</h3>
+    ${table(["Type", "What", "Employee", "Filing", "Source"], r.targets.map((t) =>
+      [esc(t.type), esc(t.type === "boundary" ? `${t.measure} = ${money(t.value)}` : t.kind), esc(t.emplid + (t.empl_rcd ? "/" + t.empl_rcd : "")),
+       esc(t.filing_status || ""), esc((t.source || []).join(", "))]))}`;
+}
+
+function renderLoad(r) {
+  const head = r.error ? `<div class="note bad">${esc(r.error)}</div>` : `<div class="note ok">Loaded through ${esc(r.where)}</div>`;
+  $("loadOut").innerHTML = `<h3>API calls</h3>${head}
+    ${table(["Status", "Request", "Class", "Rows", "ms"], r.steps.map((s) =>
+      [`<span class="pill ${s.status < 300 ? "ok" : "bad"}">${s.status}</span>`, `<code>${esc(s.request)}</code>`, esc(s.class),
+       `<span class="num">${s.rows || ""}</span>`, `<span class="num">${s.ms}</span>`]))}`;
+}
+
+function renderVerify(r) {
+  if (!r) { $("verifyOut").innerHTML = ""; return; }
+  const ok = r.failed === 0 && r.exit_code === 0;
+  const head = `<div class="note ${ok ? "ok" : "bad"}">${r.passed} passed, ${r.failed} failed, ${r.skipped} skipped (${r.seconds} s)</div>`;
+  const fails = r.failures.length ? table(["Failed check", "Message"], r.failures.map((f) => [esc(f.check), esc(f.message)])) : "";
+  const groups = {};
+  r.checks.forEach((c) => { const g = c.check.split("[")[0].replace(/^test_/, ""); (groups[g] ||= [0, 0])[c.status === "passed" ? 0 : 1]++; });
+  $("verifyOut").innerHTML = `<h3>DB verification</h3>${head}${fails}
+    ${table(["Check", "Passed", "Failed"], Object.entries(groups).map(([g, [p, f]]) => [esc(g.replaceAll("_", " ")), `<span class="num">${p}</span>`, `<span class="num">${f}</span>`]))}
+    <p class="empty">Raw files: ${["context.md", "plan.json", "dataset.json", "load_report.json", "verify.json"]
+      .map((n) => `<a href="/api/pipeline/outputs/${n}" target="_blank">${n}</a>`).join(" · ")}</p>`;
+}
+
+const steps = {
+  plan: async () => renderPlan(await call("/api/pipeline/plan", body())),
+  generate: async () => renderGenerate(await call("/api/pipeline/generate")),
+  load: async () => renderLoad(await call("/api/pipeline/load")),
+  verify: async () => renderVerify(await call("/api/pipeline/verify")),
+};
+
+async function run(names) {
+  busy(true); $("msg").innerHTML = "";
+  for (const n of names) {
+    pill(n, "run");
+    try { await steps[n](); pill(n, "ok"); }
+    catch (e) { pill(n, "bad"); $("msg").innerHTML = `<div class="note bad">${esc(n)} failed: ${esc(e.message)}</div>`; break; }
+  }
+  busy(false);
+}
+$("runAll").onclick = () => { ["plan", "generate", "load", "verify"].forEach((n) => pill(n, "")); run(["plan", "generate", "load", "verify"]); };
+document.querySelectorAll("[data-step]").forEach((b) => (b.onclick = () => run([b.dataset.step])));
+
+// ---------------------------------------------------------------- tabs
+document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => {
+  document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
+  $("pipelineView").classList.toggle("hidden", b.dataset.tab !== "pipeline");
+  $("dataView").classList.toggle("hidden", b.dataset.tab !== "data");
+  if (b.dataset.tab === "data") loadTables();
+}));
+
+// ---------------------------------------------------------------- data entry
+let TABLES = [], current = null;
+
+async function loadTables(keep) {
+  TABLES = await (await fetch("/api/tables")).json();
+  $("tlist").innerHTML = TABLES.map((t, i) => `<button data-t="${esc(t.table)}" class="${t.table === current ? "active" : ""}">
+      <span>${i + 1}. ${esc(t.class)} <small>${esc(t.table)}</small>${t.action ? ' <span class="badge">action</span>' : ""}</span>
+      <small class="num">${t.rows} rows</small></button>`).join("");
+  document.querySelectorAll("[data-t]").forEach((b) => (b.onclick = () => selectTable(b.dataset.t)));
+  if (keep && current) selectTable(current, true);
+}
+
+function input(f) {
+  const id = `f_${f.name}`;
+  const opts = f.allowed || f.ref?.options;
+  if (opts) return `<select id="${id}" data-f="${esc(f.name)}"><option value=""></option>${opts.map((o) => `<option>${esc(o)}</option>`).join("")}</select>`;
+  if (f.type === "bool") return `<input type="checkbox" id="${id}" data-f="${esc(f.name)}">`;
+  const type = f.type === "date" ? "date" : (f.type === "int" || f.type === "number") ? "number" : "text";
+  const step = f.type === "number" ? ' step="any"' : "";
+  return `<input class="f" type="${type}"${step} id="${id}" data-f="${esc(f.name)}"${f.pattern ? ` pattern="${esc(f.pattern)}"` : ""}>`;
+}
+function hint(f) {
+  const h = [f.type];
+  if (f.ref) h.push(`references ${f.ref.table}.${f.ref.column}`);
+  if (f.pattern) h.push(`pattern ${f.pattern}`);
+  if (f.min != null) h.push(`min ${f.min}`);
+  if (f.max != null) h.push(`max ${f.max}`);
+  return h.join(" · ");
+}
+
+function selectTable(name, keepResp) {
+  current = name;
+  document.querySelectorAll("[data-t]").forEach((b) => b.classList.toggle("active", b.dataset.t === name));
+  const t = TABLES.find((x) => x.table === name);
+  const isAction = !!t.action;
+  const fields = isAction
+    ? [{name: "paygroup_id", type: "str", required: true, ref: t.fields.find((f) => f.name === "paygroup_id")?.ref},
+       {name: "year", type: "int", required: true, min: 2025, max: 2028}]
+    : t.fields;
+  const endpoint = isAction ? "/api/actions/generate-pay-calendar" : t.endpoint;
+  const resp = keepResp ? $("tResp")?.innerHTML || "" : "";
+  $("tTitle").textContent = `${t.class} (${t.table})`;
+  $("tBody").className = "";
+  $("tBody").innerHTML = `
+    <p>${esc(t.description)}</p>
+    ${isAction ? `<div class="note warn">Rows are generated by an API action, not entered one by one. Pick a pay group and year.</div>` : ""}
+    <div class="kv"><div>Request</div><div><code>POST ${esc(endpoint)}</code></div>
+      <div>Key</div><div>${esc(t.key.join(", "))}</div><div>Rows now</div><div>${t.rows}</div></div>
+    <h3>Fields <span class="empty">(<b style="color:var(--bad)">*</b> required)</span></h3>
+    <div class="form">${fields.map((f) => `<label for="f_${esc(f.name)}">${esc(f.name)}${f.required ? " <b>*</b>" : ""}</label>${input(f)}<div class="hint">${esc(hint(f))}</div>`).join("")}</div>
+    <h3>Request JSON</h3>
+    <p class="empty">Built from the form. You can edit it; ${isAction ? "" : "paste a JSON array to create many rows at once (bulk)."}</p>
+    <textarea class="json" id="tJson" spellcheck="false"></textarea>
+    <div class="row"><button class="primary" id="tSend">${isAction ? "Generate" : "Create"}</button>
+      <button id="tClear">Clear form</button></div>
+    <div id="tResp">${resp}</div>
+    <h3>Latest rows</h3><div id="tRows" class="empty">Loading...</div>`;
+
+  const build = () => {
+    const o = {};
+    fields.forEach((f) => {
+      const el = $(`f_${f.name}`);
+      if (f.type === "bool") { o[f.name] = el.checked; return; }
+      const v = el.value.trim();
+      if (v === "") return;
+      o[f.name] = (f.type === "int" || f.type === "number") && !isNaN(Number(v)) ? Number(v) : v;
+    });
+    $("tJson").value = JSON.stringify(o, null, 2);
+  };
+  document.querySelectorAll("#tBody [data-f]").forEach((el) => (el.oninput = el.onchange = build));
+  build();
+  $("tClear").onclick = () => { document.querySelectorAll("#tBody [data-f]").forEach((el) => (el.type === "checkbox" ? (el.checked = false) : (el.value = ""))); build(); };
+  $("tSend").onclick = () => send(t, endpoint);
+  loadRows(t);
+}
+
+async function send(t, endpoint) {
+  let payload;
+  try { payload = JSON.parse($("tJson").value); }
+  catch (e) { $("tResp").innerHTML = `<div class="note bad">Request JSON is not valid: ${esc(e.message)}</div>`; return; }
+  const url = Array.isArray(payload) && !t.action ? `${endpoint}/bulk` : endpoint;
+  const r = await fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
+  const data = r.status === 204 ? {} : await r.json();
+  const ok = r.ok;
+  let detail = data;
+  if (!ok && Array.isArray(data.detail)) detail = data.detail.map((d) => `${(d.loc || []).slice(1).join(".")}: ${d.msg}`).join("\n");
+  $("tResp").innerHTML = `<div class="note ${ok ? "ok" : "bad"}">POST ${esc(url)} → ${r.status}</div>
+    <pre class="resp">${esc(typeof detail === "string" ? detail : JSON.stringify(detail, null, 2))}</pre>`;
+  if (ok) await loadTables(true);
+}
+
+async function loadRows(t) {
+  const head = await (await fetch(`${t.endpoint}?limit=1`)).json();
+  const offset = Math.max(0, head.total - 20);
+  const rows = (await (await fetch(`${t.endpoint}?limit=20&offset=${offset}`)).json()).items;
+  if (!rows.length) { $("tRows").innerHTML = '<p class="empty">No rows yet.</p>'; return; }
+  const cols = Object.keys(rows[0]);
+  $("tRows").className = "";
+  $("tRows").innerHTML = `<p class="empty">Last ${rows.length} of ${head.total}</p>` +
+    table(cols, rows.reverse().map((r) => cols.map((c) => esc(r[c]))));
+}
+</script>
+</body>
+</html>

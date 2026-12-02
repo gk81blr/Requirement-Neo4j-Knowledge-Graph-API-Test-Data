@@ -1,0 +1,161 @@
+{
+  "fdd_title": "OBBBA No Tax on Tips and No Tax on Overtime - Test Data Readiness",
+  "data_year": 2026,
+  "employee_count": 20,
+  "dimensions": [
+    {
+      "name": "Job.flsa_status",
+      "values": [
+        "EXEMPT",
+        "NONEXEMPT"
+      ],
+      "source": [
+        "BR-01",
+        "TD-01"
+      ]
+    },
+    {
+      "name": "SOC.tipped",
+      "values": [
+        "true",
+        "false"
+      ],
+      "source": [
+        "BR-02",
+        "TD-01"
+      ]
+    },
+    {
+      "name": "TaxData.filing_status",
+      "values": [
+        "SINGLE",
+        "MFJ",
+        "MFS",
+        "HOH"
+      ],
+      "source": [
+        "BR-04",
+        "BR-06",
+        "TD-01"
+      ]
+    },
+    {
+      "name": "Job.paygroup_id",
+      "values": [
+        "BW1",
+        "SM1"
+      ],
+      "source": [
+        "BR-08",
+        "TD-01"
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "measure": "annual_tips",
+      "limit": 25000,
+      "filing_status": null,
+      "source": [
+        "BR-03",
+        "TD-02"
+      ]
+    },
+    {
+      "measure": "annual_ot_premium",
+      "limit": 12500,
+      "filing_status": "SINGLE",
+      "source": [
+        "BR-04",
+        "TD-03"
+      ]
+    },
+    {
+      "measure": "annual_ot_premium",
+      "limit": 25000,
+      "filing_status": "MFJ",
+      "source": [
+        "BR-04",
+        "TD-03"
+      ]
+    },
+    {
+      "measure": "projected_magi",
+      "limit": 150000,
+      "filing_status": "SINGLE",
+      "source": [
+        "BR-05",
+        "TD-04"
+      ]
+    },
+    {
+      "measure": "projected_magi",
+      "limit": 300000,
+      "filing_status": "MFJ",
+      "source": [
+        "BR-05",
+        "TD-04"
+      ]
+    }
+  ],
+  "special_cases": [
+    {
+      "kind": "multi_job_mixed_tipped",
+      "source": [
+        "BR-07",
+        "TD-05"
+      ],
+      "note": "two jobs, only one tipped"
+    },
+    {
+      "kind": "tips_on_non_tipped",
+      "source": [
+        "BR-02",
+        "TD-06"
+      ],
+      "note": "tips not qualified"
+    },
+    {
+      "kind": "ot_on_exempt",
+      "source": [
+        "BR-01",
+        "TD-06"
+      ],
+      "note": "overtime not qualified"
+    },
+    {
+      "kind": "mfs_with_tips_and_ot",
+      "source": [
+        "BR-06",
+        "TD-06"
+      ],
+      "note": "MFS not eligible"
+    }
+  ],
+  "pay_calendars": [
+    "BW1",
+    "SM1"
+  ],
+  "requirement_map": {
+    "BR-01": "Job.flsa_status dimension + ot_on_exempt case",
+    "BR-02": "SOC.tipped dimension + tips_on_non_tipped case",
+    "BR-03": "annual_tips limit 25000 (24999.99/25000/25000.01)",
+    "BR-04": "annual_ot_premium boundaries for SINGLE and MFJ",
+    "BR-05": "projected_magi boundaries for SINGLE and MFJ",
+    "BR-06": "MFS filing status value + mfs_with_tips_and_ot case",
+    "BR-07": "multi_job_mixed_tipped case",
+    "BR-08": "Job.paygroup_id dimension + pay calendars for BW1 and SM1",
+    "TD-01": "pairwise over 4 dimensions",
+    "TD-02": "annual_tips boundaries",
+    "TD-03": "annual_ot_premium boundaries",
+    "TD-04": "projected_magi boundaries",
+    "TD-05": "multi_job_mixed_tipped case",
+    "TD-06": "tips_on_non_tipped, ot_on_exempt, mfs_with_tips_and_ot cases",
+    "TD-07": "pay_calendars BW1, SM1",
+    "TD-08": "loader posts every row through the API; pytest verifies the DB",
+    "AC-01": "row count verification",
+    "AC-02": "ontology integrity rules",
+    "AC-03": "coverage verification of dimensions, boundaries and cases"
+  },
+  "not_covered": []
+}

@@ -1,4 +1,8 @@
-# payroll_kg: ontology + knowledge graph driven test data for an FDD
+# Requirement → Neo4j Knowledge Graph → API → Test Data
+
+> 🚧 **Work in progress.** The full pipeline runs end to end today; more features are on the way.
+
+An FDD goes in; a **Neo4j knowledge graph** of the payroll ontology tells the LLM which tables, values and rules apply. Code generates the data, loads it through REST APIs and verifies it in the database.
 
 Give it an FDD (here: OBBBA "no tax on tips / overtime"). It works out which payroll tables and values the FDD
 needs, generates combination + boundary data, creates it through REST APIs and verifies it in the database.

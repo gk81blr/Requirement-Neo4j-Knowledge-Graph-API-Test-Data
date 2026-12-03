@@ -90,7 +90,7 @@ def verify(db_path: Path) -> dict:
         t0 = time.perf_counter()
         proc = subprocess.run([sys.executable, "-m", "pytest", "tests/test_db_verification.py", "-q",
                                f"--junitxml={junit}"], cwd=config.ROOT, capture_output=True, text=True,
-                              env={**os.environ, "DB_PATH": str(db_path)})
+                              env={**os.environ, "DB_PATH": str(db_path), "OUTPUTS_DIR": str(OUT)})
         result = {"exit_code": proc.returncode, "seconds": round(time.perf_counter() - t0, 2),
                   "passed": 0, "failed": 0, "skipped": 0, "failures": [], "checks": []}
         if not junit.exists():

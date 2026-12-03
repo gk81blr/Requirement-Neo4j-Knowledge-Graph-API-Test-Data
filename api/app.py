@@ -1,4 +1,4 @@
-"""FastAPI app whose CRUD routes are generated from ontology.yaml.
+"""FastAPI app whose CRUD routes are generated from the ontology (DB structure from db/schema.sql + semantics.yaml).
 
 Run:  uvicorn api.app:create_app --factory --port 8000      (docs at /docs)
 
@@ -54,13 +54,14 @@ def integrity_error(e: sqlite3.IntegrityError, **extra) -> HTTPException:
 class PipelineRequest(BaseModel):
     fdd_text: Optional[str] = Field(None, description="FDD text (markdown). Empty = the OBBBA sample FDD")
     offline: bool = Field(False, description="no OpenAI calls: keyword KB search + cached plan")
-    local_graph: bool = Field(False, description="ontology.yaml in memory instead of Neo4j")
+    local_graph: bool = Field(False, description="ontology in memory instead of Neo4j")
     k: int = Field(4, ge=1, le=10, description="KB chunks to retrieve")
 
 
 class CalendarRequest(BaseModel):
     paygroup_id: str
     year: int = Field(..., ge=2025, le=2028)
+    skip_existing: bool = False  # True: periods already in the DB are kept and not inserted again
 
 
 class FddUpload(BaseModel):
@@ -76,7 +77,7 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
     lock = threading.Lock()
 
     app = FastAPI(title="Payroll KG data API",
-                  description="CRUD routes generated from ontology/ontology.yaml")
+                  description="CRUD routes generated from the database definition (db/schema.sql) + ontology/semantics.yaml")
     app.state.con = con
     app.state.ontology = ont
     app.state.db_path = Path(db_path or config.DB_PATH)
@@ -107,11 +108,17 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
         rows = paycal.periods(pg["paygroup_id"], pg["frequency"], req.year)
 
         def do():
+            inserted = skipped = 0
             for r in rows:
+                if req.skip_existing and con.execute("SELECT 1 FROM pay_calendar WHERE period_id = ?",
+                                                     (r["period_id"],)).fetchone():
+                    skipped += 1
+                    continue
                 cols = list(r)
                 con.execute(f"INSERT INTO pay_calendar ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
                             [r[c] for c in cols])
-            return {"paygroup_id": req.paygroup_id, "year": req.year, "inserted": len(rows),
+                inserted += 1
+            return {"paygroup_id": req.paygroup_id, "year": req.year, "inserted": inserted, "skipped": skipped,
                     "first_check_date": rows[0]["check_date"], "last_check_date": rows[-1]["check_date"]}
         return write(do)
 
@@ -239,7 +246,7 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
     def run_generate():
         return step(pipeline.generate_dataset)
 
-    @app.post("/api/pipeline/load", tags=["Pipeline"], summary="Rows -> this API (reset + bulk loads)")
+    @app.post("/api/pipeline/load", tags=["Pipeline"], summary="Rows -> this API (adds new rows, keeps existing data)")
     def run_load(request: Request):
         return step(lambda: load_step(request))
 
@@ -257,6 +264,34 @@ def create_app(db_path: Optional[Path] = None) -> FastAPI:
             out["ok"] = bool(out["verify"]) and out["verify"]["failed"] == 0 and out["verify"]["exit_code"] == 0
             return out
         return step(do)
+
+    @app.get("/api/pipeline/dataset", tags=["Pipeline"],
+             summary="Planned data: per table the exact bulk request body, and which rows are new or already in the DB")
+    def planned_dataset():
+        try:
+            ds = pipeline.read("dataset.json")
+        except FileNotFoundError as e:
+            raise HTTPException(409, {"error": "step_order", "detail": str(e)})
+        out = []
+        for cls_name in ds["load_order"]:
+            c = ont.classes[cls_name]
+            rows = ds["rows"].get(cls_name, [])
+            actions = [a for a in ds["actions"] if a["class"] == cls_name]
+            if not rows and not actions:
+                continue
+            have = {tuple(str(r[k]) for k in c.key)
+                    for r in con.execute(f"SELECT {','.join(c.key)} FROM {c.table}")}
+            new, existing = [], []
+            for r in rows:
+                key = tuple(str(v) for v in (db.to_db(c, {k: r[k] for k in c.key})[k] for k in c.key))
+                (existing if key in have else new).append(r)
+            out.append({"class": cls_name, "table": c.table, "key": c.key,
+                        "request": f"POST /api/{c.table}/bulk?skip_existing=true" if rows else None,
+                        "actions": [{"request": "POST /api/actions/generate-pay-calendar",
+                                     "body": {"paygroup_id": a["paygroup_id"], "year": a["year"], "skip_existing": True}}
+                                    for a in actions],
+                        "total": len(rows), "rows": rows, "new": new, "existing": [{k: r[k] for k in c.key} for r in existing]})
+        return {"tables": out}
 
     @app.get("/api/pipeline/outputs/{name}", tags=["Pipeline"], summary="Raw output file of the last run")
     def output_file(name: str):
@@ -308,17 +343,28 @@ def _router(ont: ontology.Ontology, cls: ontology.OntClass, con: sqlite3.Connect
         new_id = write(lambda: insert(body))
         return get_row(new_id)
 
+    def exists(body: BaseModel) -> bool:
+        row = db.to_db(cls, body.model_dump())
+        where = " AND ".join(f"{k} = ?" for k in cls.key)
+        return con.execute(f"SELECT 1 FROM {t} WHERE {where}", [row[k] for k in cls.key]).fetchone() is not None
+
     @router.post("/bulk", status_code=201, summary=f"Create many {cls.name} (all or nothing)")
-    def create_bulk(body: List[Model]):  # type: ignore[valid-type]
+    def create_bulk(body: List[Model], skip_existing: bool = False):  # type: ignore[valid-type]
+        """skip_existing=true: rows whose key is already in the table are kept as they are (not updated)."""
         def do():
+            inserted = skipped = 0
             for i, item in enumerate(body):
+                if skip_existing and exists(item):
+                    skipped += 1
+                    continue
                 try:
                     insert(item)
                 except HTTPException as e:
                     raise HTTPException(e.status_code, {**e.detail, "row": i})
                 except sqlite3.IntegrityError as e:
                     raise integrity_error(e, row=i)
-            return {"inserted": len(body)}
+                inserted += 1
+            return {"inserted": inserted, "skipped": skipped}
         return write(do)
 
     @router.get("", summary=f"List {cls.name}")

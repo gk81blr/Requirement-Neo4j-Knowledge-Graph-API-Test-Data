@@ -107,3 +107,23 @@ def test_generate_pay_calendar(client, pg, count):
 def test_generate_pay_calendar_unknown_group_is_404(client):
     assert client.post("/api/actions/generate-pay-calendar",
                        json={"paygroup_id": "NOPE", "year": 2026}).status_code == 404
+
+
+def test_bulk_skip_existing_keeps_rows(client):
+    """Load keeps existing data: rows already in the table are skipped, not replaced or deleted."""
+    gbb = {"paygroup_id": "GBB", "name": "Monthly salaried", "frequency": "MONTHLY"}
+    assert client.post("/api/pay_group", json=gbb).status_code == 201
+    new = {"paygroup_id": "BW9", "name": "Biweekly test", "frequency": "BIWEEKLY"}
+    clash = {**gbb, "name": "Generated name"}
+    r = client.post("/api/pay_group/bulk?skip_existing=true", json=[clash, new])
+    assert r.status_code == 201 and r.json() == {"inserted": 1, "skipped": 1}
+    got = client.get("/api/pay_group", params={"paygroup_id": "GBB"}).json()["items"]
+    assert len(got) == 1 and got[0]["name"] == "Monthly salaried"
+    assert client.post("/api/pay_group/bulk", json=[clash]).status_code == 409  # default: duplicates still rejected
+
+
+def test_generate_pay_calendar_skip_existing(client):
+    body = {"paygroup_id": "SM1", "year": 2026}
+    assert client.post("/api/actions/generate-pay-calendar", json=body).json()["inserted"] == 24
+    r = client.post("/api/actions/generate-pay-calendar", json={**body, "skip_existing": True})
+    assert r.status_code == 201 and r.json()["inserted"] == 0 and r.json()["skipped"] == 24

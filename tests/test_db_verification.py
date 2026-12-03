@@ -36,8 +36,11 @@ def con():
 # ---- AC-01 row counts ----------------------------------------------------------------
 @pytest.mark.parametrize("cls", sorted(DATA.get("rows", {})))
 def test_row_count_matches_dataset(con, cls):
-    table = ONT.classes[cls].table
-    assert con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == len(DATA["rows"][cls])
+    """Every generated row is in the DB (by key). Other rows, e.g. entered by hand, may also be there."""
+    c = ONT.classes[cls]
+    db_keys = {tuple(str(r[k]) for k in c.key) for r in con.execute(f"SELECT {','.join(c.key)} FROM {c.table}")}
+    missing = [k for k in (tuple(str(row[k]) for k in c.key) for row in DATA["rows"][cls]) if k not in db_keys]
+    assert not missing, f"{len(missing)} of {len(DATA['rows'][cls])} generated rows missing, e.g. {missing[:3]}"
 
 
 @pytest.mark.parametrize("action", DATA.get("actions", []), ids=lambda a: a.get("paygroup_id"))
@@ -46,8 +49,9 @@ def test_pay_calendar_generated(con, action):
     freq = con.execute("SELECT frequency FROM pay_group WHERE paygroup_id = ?",
                        (action["paygroup_id"],)).fetchone()[0]
     expected = paycal.periods(action["paygroup_id"], freq, action["year"])
-    rows = con.execute("SELECT period_id, check_date FROM pay_calendar WHERE paygroup_id = ? ORDER BY period_id",
-                       (action["paygroup_id"],)).fetchall()
+    ids = [p["period_id"] for p in expected]
+    rows = con.execute(f"SELECT period_id, check_date FROM pay_calendar WHERE period_id IN ({','.join('?' * len(ids))})"
+                       " ORDER BY period_id", ids).fetchall()
     assert len(rows) == len(expected) == {"BIWEEKLY": 26, "SEMIMONTHLY": 24, "MONTHLY": 12}.get(freq, len(expected))
     assert all(r["check_date"].startswith(str(action["year"])) for r in rows)
 

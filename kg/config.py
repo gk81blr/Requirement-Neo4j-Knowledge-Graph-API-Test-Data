@@ -7,9 +7,14 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
 
-ONTOLOGY_PATH = ROOT / "ontology" / "ontology.yaml"
+# Database first: the ontology structure is read from this database definition (a .sql script or an
+# existing SQLite DB file); ontology/semantics.yaml adds the meaning.
+SCHEMA_SOURCE = Path(os.getenv("SCHEMA_SOURCE", ROOT / "db" / "schema.sql"))
+if not SCHEMA_SOURCE.is_absolute():
+    SCHEMA_SOURCE = (ROOT / SCHEMA_SOURCE).resolve()
+SEMANTICS_PATH = ROOT / "ontology" / "semantics.yaml"
 KB_DIR = ROOT / "kb"
-OUTPUTS = ROOT / "outputs"
+OUTPUTS = Path(os.getenv("OUTPUTS_DIR", ROOT / "outputs"))  # override used by tests
 CACHE = ROOT / ".cache"
 FIXTURES = ROOT / "fixtures"
 

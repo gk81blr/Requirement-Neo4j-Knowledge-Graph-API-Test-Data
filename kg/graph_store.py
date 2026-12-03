@@ -120,7 +120,7 @@ def graph_rows(ont: ontology.Ontology) -> dict:
 
 # ---------------------------------------------------------------- backends
 class LocalGraph:
-    """In-memory graph built from ontology.yaml; used when Neo4j is not configured."""
+    """In-memory graph built from the ontology; used when Neo4j is not configured."""
     name = "local"
 
     def __init__(self, ont: ontology.Ontology):

@@ -1,169 +1,96 @@
-# Payroll ontology: the single source of truth.
-# From this file the project generates: SQLite DDL, FastAPI routes + validation,
-# the Neo4j schema graph (graph RAG), the API load order and the DB verification rules.
+# Payroll ontology SEMANTICS: the meaning the database cannot hold.
+# The STRUCTURE (tables, columns, types, required, allowed values, min/max, patterns, keys, foreign keys,
+# load order) is read from the database definition db/schema.sql by kg/introspect.py.
+# Loading fails if anything here names a table, column, foreign key or view the database does not have.
 #
-#   classes      -> tables (key = business key, properties = columns)
-#   relations    -> foreign keys and graph edges
+#   classes      -> business name, description and aliases of a table (+ API action)
+#   relations    -> names of the foreign keys (graph edge labels)
 #   taxonomies   -> hierarchical reference data (SOC, EarningType)
 #   reference    -> flat reference data (pay groups, job codes, ...)
 #   rules        -> integrity rules, checked as SQL (must return 0 rows)
-#   profile      -> one row per job joining the dimensions/measures data plans can use
+#   profile      -> dimensions and measures data plans can use (view in db/schema.sql)
 #   extensions   -> optional modules (OBBBA) that add case kinds on top of the core model
 
-version: 1
+version: 2
 
 classes:
   SOC:
     table: soc
     description: Standard Occupational Classification (taxonomy). Tipped flag decides OBBBA tips eligibility.
     aliases: [soc, occupation, tipped occupation, ttoc]
-    key: [soc_code]
-    properties:
-      soc_code:  {type: str, required: true, pattern: '^\d{2}-\d{4}$'}
-      title:     {type: str, required: true}
-      parent_code: {type: str}
-      level:     {type: str, required: true, allowed: [MAJOR, DETAILED]}
-      tipped:    {type: bool, required: true}
 
   EarningType:
     table: earning_type
     description: Classification of earning codes (taxonomy).
     aliases: [earning type]
-    key: [earning_type]
-    properties:
-      earning_type: {type: str, required: true}
-      description:  {type: str, required: true}
 
   EarningCode:
     table: earning_code
     description: Earning code used on earnings entries (REG, OT, TIPS).
     aliases: [earning code, earn code, overtime, tips]
-    key: [earn_code]
-    properties:
-      earn_code:      {type: str, required: true}
-      description:    {type: str, required: true}
-      earning_type:   {type: str, required: true}
-      obbba_category: {type: str, required: true, allowed: [NONE, OVERTIME, TIPS]}
 
   Department:
     table: department
     description: Organisation department.
     aliases: [department]
-    key: [dept_id]
-    properties:
-      dept_id: {type: str, required: true}
-      name:    {type: str, required: true}
 
   Location:
     table: location
     description: Work location.
     aliases: [location]
-    key: [location_id]
-    properties:
-      location_id: {type: str, required: true}
-      name:        {type: str, required: true}
-      state:       {type: str, required: true, pattern: '^[A-Z]{2}$'}
 
   PayGroup:
     table: pay_group
     description: Pay group, defines pay frequency.
     aliases: [pay group, paygroup, biweekly, semimonthly, monthly]
-    key: [paygroup_id]
-    properties:
-      paygroup_id: {type: str, required: true}
-      name:        {type: str, required: true}
-      frequency:   {type: str, required: true, allowed: [BIWEEKLY, SEMIMONTHLY, MONTHLY]}
 
   JobCode:
     table: job_code
     description: Job code; each job code maps to one detailed SOC occupation.
     aliases: [job code, jobcode]
-    key: [jobcode]
-    properties:
-      jobcode:  {type: str, required: true}
-      title:    {type: str, required: true}
-      soc_code: {type: str, required: true}
 
   Employee:
     table: employee
     description: Person employed by the company.
     aliases: [employee, employees]
-    key: [emplid]
-    properties:
-      emplid:     {type: str, required: true, pattern: '^KU\d{4}$'}
-      first_name: {type: str, required: true}
-      last_name:  {type: str, required: true}
-      hire_date:  {type: date, required: true}
 
   Job:
     table: job
     description: Employment record (EMPL_RCD) of an employee; holds FLSA status, job code and pay group.
     aliases: [job, job data, flsa, exempt, nonexempt, non-exempt, employee record]
-    key: [emplid, empl_rcd]
-    properties:
-      emplid:         {type: str, required: true}
-      empl_rcd:       {type: int, required: true, min: 0}
-      jobcode:        {type: str, required: true}
-      dept_id:        {type: str, required: true}
-      location_id:    {type: str, required: true}
-      paygroup_id:    {type: str, required: true}
-      flsa_status:    {type: str, required: true, allowed: [EXEMPT, NONEXEMPT]}
-      comp_frequency: {type: str, required: true, allowed: [ANNUAL, HOURLY]}
-      comp_rate:      {type: number, required: true, min: 0.01}
-      std_hours:      {type: number, required: true, min: 1, max: 60}
 
   TaxData:
     table: tax_data
     description: Federal tax data per employee and tax year.
     aliases: [tax data, filing status, magi, phase-out, mfj, mfs]
-    key: [emplid, tax_year]
-    properties:
-      emplid:         {type: str, required: true}
-      tax_year:       {type: int, required: true, min: 2025, max: 2028}
-      filing_status:  {type: str, required: true, allowed: [SINGLE, MFJ, MFS, HOH]}
-      projected_magi: {type: number, required: true, min: 0}
 
   PayCalendar:
     table: pay_calendar
     description: Pay periods of a pay group. Generated by an API action, not posted row by row.
     aliases: [pay calendar, pay period, check date]
-    key: [period_id]
     action: generate_pay_calendar
-    properties:
-      period_id:    {type: str, required: true}
-      paygroup_id:  {type: str, required: true}
-      period_begin: {type: date, required: true}
-      period_end:   {type: date, required: true}
-      check_date:   {type: date, required: true}
 
   EarningEntry:
     table: earning_entry
     description: Earnings of one job in one pay period (hours and amount per earning code).
     aliases: [earning, earnings, earnings entry, tips paid, overtime premium]
-    key: [entry_id]
-    properties:
-      entry_id:  {type: str, required: true}
-      emplid:    {type: str, required: true}
-      empl_rcd:  {type: int, required: true, min: 0}
-      period_id: {type: str, required: true}
-      earn_code: {type: str, required: true}
-      hours:     {type: number, required: true, min: 0}
-      amount:    {type: number, required: true, min: 0}
 
+# Foreign keys come from the database. This only names them (graph edge labels).
+# Key = Class.fk_column[,fk_column]
 relations:
-  - {name: BROADER,          from: SOC,          to: SOC,         fields: {parent_code: soc_code}, required: false}
-  - {name: OF_TYPE,          from: EarningCode,  to: EarningType, fields: {earning_type: earning_type}}
-  - {name: HAS_SOC,          from: JobCode,      to: SOC,         fields: {soc_code: soc_code}}
-  - {name: HOLDS,            from: Job,          to: Employee,    fields: {emplid: emplid}}
-  - {name: HAS_JOBCODE,      from: Job,          to: JobCode,     fields: {jobcode: jobcode}}
-  - {name: IN_DEPT,          from: Job,          to: Department,  fields: {dept_id: dept_id}}
-  - {name: LOCATED_IN,       from: Job,          to: Location,    fields: {location_id: location_id}}
-  - {name: PAID_IN,          from: Job,          to: PayGroup,    fields: {paygroup_id: paygroup_id}}
-  - {name: HAS_TAXDATA,      from: TaxData,      to: Employee,    fields: {emplid: emplid}}
-  - {name: PERIOD_OF,        from: PayCalendar,  to: PayGroup,    fields: {paygroup_id: paygroup_id}}
-  - {name: EARNED_IN_JOB,    from: EarningEntry, to: Job,         fields: {emplid: emplid, empl_rcd: empl_rcd}}
-  - {name: EARNED_IN_PERIOD, from: EarningEntry, to: PayCalendar, fields: {period_id: period_id}}
-  - {name: USES_CODE,        from: EarningEntry, to: EarningCode, fields: {earn_code: earn_code}}
+  SOC.parent_code: BROADER
+  EarningCode.earning_type: OF_TYPE
+  JobCode.soc_code: HAS_SOC
+  Job.emplid: HOLDS
+  Job.jobcode: HAS_JOBCODE
+  Job.dept_id: IN_DEPT
+  Job.location_id: LOCATED_IN
+  Job.paygroup_id: PAID_IN
+  TaxData.emplid: HAS_TAXDATA
+  PayCalendar.paygroup_id: PERIOD_OF
+  EarningEntry.emplid,empl_rcd: EARNED_IN_JOB
+  EarningEntry.period_id: EARNED_IN_PERIOD
+  EarningEntry.earn_code: USES_CODE
 
 taxonomies:
   SOC:
@@ -250,21 +177,10 @@ rules:
        AND a.period_begin <= b.period_end AND b.period_begin <= a.period_end
 
 # One row per job. Data plans may only use these dimensions and measures.
+# The view itself (v_job_profile) is defined in db/schema.sql.
 profile:
   view: v_job_profile
   standard_filing_status: SINGLE   # a limit with no filing status, when the measure also has a per-status limit
-  sql: |
-    CREATE VIEW IF NOT EXISTS v_job_profile AS
-    SELECT j.emplid, j.empl_rcd, j.flsa_status, j.paygroup_id, j.jobcode,
-           s.soc_code, s.tipped, t.filing_status, t.projected_magi,
-           ROUND(COALESCE((SELECT SUM(e.amount) FROM earning_entry e
-                  WHERE e.emplid = j.emplid AND e.empl_rcd = j.empl_rcd AND e.earn_code = 'TIPS'), 0), 2) AS annual_tips,
-           ROUND(COALESCE((SELECT SUM(e.amount) FROM earning_entry e
-                  WHERE e.emplid = j.emplid AND e.empl_rcd = j.empl_rcd AND e.earn_code = 'OT'), 0), 2) AS annual_ot_premium
-    FROM job j
-    JOIN job_code jc ON jc.jobcode = j.jobcode
-    JOIN soc s ON s.soc_code = jc.soc_code
-    LEFT JOIN tax_data t ON t.emplid = j.emplid
   dimensions:
     Job.flsa_status: flsa_status
     SOC.tipped: tipped

@@ -244,7 +244,40 @@ function renderGenerate(r) {
     <h3>Where boundaries and cases landed</h3>
     ${table(["Type", "What", "Employee", "Filing", "Source"], r.targets.map((t) =>
       [esc(t.type), esc(t.type === "boundary" ? `${t.measure} = ${money(t.value)}` : t.kind), esc(t.emplid + (t.empl_rcd ? "/" + t.empl_rcd : "")),
-       esc(t.filing_status || ""), esc((t.source || []).join(", "))]))}`;
+       esc(t.filing_status || ""), esc((t.source || []).join(", "))]))}
+    <div id="plannedOut"></div>`;
+  showPlanned();
+}
+
+// Planned data: the exact JSON the Load step will POST, per table, before anything is written.
+const SHOW_ROWS = 50;
+async function showPlanned() {
+  const r = await fetch("/api/pipeline/dataset");
+  if (!r.ok) return;
+  const tables = (await r.json()).tables;
+  $("plannedOut").innerHTML = `<h3>Planned data (what Load will send)</h3>
+    <p class="empty">Rows already in the DB (same key) are skipped by Load; only new rows are inserted.
+      Full file: <a href="/api/pipeline/outputs/dataset.json" target="_blank">dataset.json</a></p>
+    <select id="plannedSel">${tables.map((t, i) =>
+      `<option value="${i}">${esc(t.class)}: ${t.new.length} new${t.existing.length ? `, ${t.existing.length} already in DB` : ""}${t.actions.length ? ", + action" : ""}</option>`).join("")}</select>
+    <div id="plannedBody"></div>`;
+  const render = () => {
+    const t = tables[+$("plannedSel").value];
+    const parts = [];
+    t.actions.forEach((a) => parts.push(`<p><code>${esc(a.request)}</code></p>
+      <textarea class="json" readonly spellcheck="false" style="height:70px">${esc(JSON.stringify(a.body, null, 2))}</textarea>`));
+    if (t.request) {
+      const shown = t.rows.slice(0, SHOW_ROWS);
+      parts.push(`<p><code>${esc(t.request)}</code> &nbsp; ${t.total} planned row(s): ${t.new.length} new, ${t.existing.length} already in DB${t.total > SHOW_ROWS ? `; showing the first ${SHOW_ROWS}` : ""}</p>
+        ${t.new.length ? "" : `<div class="note ok">Nothing new: Load will skip every row below (already in the DB).</div>`}
+        <textarea class="json" readonly spellcheck="false" style="height:300px">${esc(JSON.stringify(shown, null, 2))}</textarea>`);
+      if (t.existing.length) parts.push(`<p class="empty">Already in the DB, will be skipped (key ${esc(t.key.join(", "))}):
+        ${esc(t.existing.slice(0, 20).map((k) => Object.values(k).join("/")).join(", "))}${t.existing.length > 20 ? " ..." : ""}</p>`);
+    }
+    $("plannedBody").innerHTML = parts.join("");
+  };
+  $("plannedSel").onchange = render;
+  render();
 }
 
 function renderLoad(r) {

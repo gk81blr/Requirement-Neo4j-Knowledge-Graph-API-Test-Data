@@ -1,5 +1,6 @@
 """Command line.
 
+  python -m kg.cli schema   [--source FILE]          ontology read from the database (db/schema.sql or a .db file)
   python -m kg.cli graph-load                      load ontology + taxonomy into Neo4j (needs NEO4J_* in .env)
   python -m kg.cli context  --fdd fdd/obbba_fdd.md  show graph RAG + vector RAG context
   python -m kg.cli plan     --fdd fdd/obbba_fdd.md  LLM data plan  -> outputs/plan.json   (--offline: cached plan)
@@ -24,6 +25,18 @@ def cmd_graph_load(args) -> None:
         sys.exit("Set NEO4J_URI, NEO4J_USERNAME and NEO4J_PASSWORD in .env first.")
     g = graph_store.Neo4jGraph()
     print("Neo4j loaded:", g.load(ontology.load()))
+
+
+def cmd_schema(args) -> None:
+    """Show what the ontology reads from the database, and which tables have no semantics yet."""
+    ont = ontology.load(Path(args.source) if args.source else None)
+    print(f"source: {ont.source}")
+    for name in ont.load_order():
+        c = ont.classes[name]
+        rels = ", ".join(f"{r.name}->{r.dst}" for r in ont.outgoing(name)) or "-"
+        note = "" if c.description else "   (no semantics yet: add it to ontology/semantics.yaml)"
+        print(f"  {name:<13} {c.table:<14} key={','.join(c.key):<18} {len(c.props)} columns  refs: {rels}{note}")
+    print(f"{len(ont.classes)} tables, {len(ont.relations)} foreign keys, {len(ont.rules)} rules: semantics match the database")
 
 
 def cmd_context(args):
@@ -92,17 +105,19 @@ def cmd_all(args) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(prog="kg.cli")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("graph-load", "context", "plan", "generate", "load", "verify", "all"):
+    for name in ("schema", "graph-load", "context", "plan", "generate", "load", "verify", "all"):
         p = sub.add_parser(name)
         if name in ("context", "plan", "all"):
             p.add_argument("--fdd", default="fdd/obbba_fdd.md")
             p.add_argument("--k", type=int, default=4)
             p.add_argument("--offline", action="store_true", help="no OpenAI calls: keyword KB search + cached plan")
-            p.add_argument("--local-graph", action="store_true", help="use ontology.yaml in memory instead of Neo4j")
+            p.add_argument("--local-graph", action="store_true", help="use the ontology in memory instead of Neo4j")
+        if name == "schema":
+            p.add_argument("--source", default=None, help="db/schema.sql (default) or an existing SQLite .db file")
         if name in ("load", "all"):
             p.add_argument("--api", default=None, help="base URL of a running API, e.g. http://127.0.0.1:8000")
     args = ap.parse_args()
-    {"graph-load": cmd_graph_load, "context": cmd_context, "plan": cmd_plan, "generate": cmd_generate,
+    {"schema": cmd_schema, "graph-load": cmd_graph_load, "context": cmd_context, "plan": cmd_plan, "generate": cmd_generate,
      "load": cmd_load, "verify": cmd_verify, "all": cmd_all}[args.cmd](args)
 
 

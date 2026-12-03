@@ -1,7 +1,14 @@
-"""Load ontology.yaml and derive everything else from it (DDL, validation models, load order)."""
+"""The ontology = database STRUCTURE (read from the DB) + SEMANTICS (ontology/semantics.yaml).
+
+Database first: db/schema.sql (or any existing SQLite DB, see SCHEMA_SOURCE) defines tables, columns, types,
+required, allowed values, min/max, patterns, keys and foreign keys. kg/introspect.py reads them.
+semantics.yaml adds business names, aliases, relation names, reference data, rules, profile and extensions.
+Everything else (validation models, API routes, load order, Neo4j graph) is derived from the merged result.
+"""
 from __future__ import annotations
 
 import datetime as dt
+import sqlite3
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -10,10 +17,10 @@ from typing import Any, Literal, Optional
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
-from kg.config import ONTOLOGY_PATH
+from kg import introspect
+from kg.config import SCHEMA_SOURCE, SEMANTICS_PATH
 
 PY_TYPES = {"str": str, "int": int, "number": float, "bool": bool, "date": dt.date}
-SQL_TYPES = {"str": "TEXT", "int": "INTEGER", "number": "REAL", "bool": "INTEGER", "date": "TEXT"}
 
 
 @dataclass
@@ -56,6 +63,8 @@ class Ontology:
     rules: list[dict]
     profile: dict
     extensions: dict
+    schema_ddl: list[str] = field(default_factory=list)   # CREATE statements of the source database
+    source: str = ""
 
     # ---- lookups -------------------------------------------------------
     def by_table(self, table: str) -> OntClass:
@@ -96,34 +105,8 @@ class Ontology:
 
     # ---- SQL -----------------------------------------------------------
     def ddl(self) -> list[str]:
-        stmts = []
-        for name in self.load_order():
-            c = self.classes[name]
-            cols = ["id INTEGER PRIMARY KEY AUTOINCREMENT"]
-            for p in c.props.values():
-                col = f"{p.name} {SQL_TYPES[p.type]}"
-                if p.required:
-                    col += " NOT NULL"
-                checks = []
-                if p.allowed:
-                    vals = ", ".join("'" + str(v).replace("'", "''") + "'" for v in p.allowed)
-                    checks.append(f"{p.name} IN ({vals})")
-                if p.type == "bool":
-                    checks.append(f"{p.name} IN (0, 1)")
-                if p.min is not None:
-                    checks.append(f"{p.name} >= {p.min}")
-                if p.max is not None:
-                    checks.append(f"{p.name} <= {p.max}")
-                if checks:
-                    col += " CHECK (" + " AND ".join(checks) + ")"
-                cols.append(col)
-            cols.append(f"UNIQUE ({', '.join(c.key)})")
-            for r in self.outgoing(name):
-                dst = self.classes[r.dst]
-                cols.append(f"FOREIGN KEY ({', '.join(r.fields)}) REFERENCES {dst.table} ({', '.join(r.fields.values())})")
-            stmts.append(f"CREATE TABLE IF NOT EXISTS {c.table} (\n  " + ",\n  ".join(cols) + "\n)")
-        stmts.append(self.profile["sql"].strip())
-        return stmts
+        """CREATE ... IF NOT EXISTS statements of the source database (used to create a new, empty DB)."""
+        return list(self.schema_ddl)
 
     # ---- Pydantic ------------------------------------------------------
     def model(self, cls: str) -> type[BaseModel]:
@@ -158,26 +141,88 @@ def _model(ont: Ontology, cls: str) -> type[BaseModel]:
     return m
 
 
-@lru_cache(maxsize=1)
-def load(path: Path = ONTOLOGY_PATH) -> Ontology:
-    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-    classes = {}
-    for name, c in raw["classes"].items():
-        props = {pn: Prop(name=pn, **pv) for pn, pv in c["properties"].items()}
+class DriftError(ValueError):
+    """semantics.yaml names something the database does not have (or the reverse)."""
+
+
+def _class_name(table: str) -> str:
+    return "".join(part.capitalize() for part in table.split("_"))
+
+
+@lru_cache(maxsize=4)
+def load(source: Path | None = None, semantics: Path | None = None) -> Ontology:
+    """source: db/schema.sql or an existing SQLite DB file (default SCHEMA_SOURCE)."""
+    source = Path(source or SCHEMA_SOURCE)
+    schema = introspect.from_file(source)
+    sem = yaml.safe_load(Path(semantics or SEMANTICS_PATH).read_text(encoding="utf-8"))
+
+    # ---- classes: structure from the DB, meaning from semantics -------------------------------
+    sem_classes = sem.get("classes", {})
+    by_table = {c["table"]: name for name, c in sem_classes.items()}
+    missing = sorted(t for t in by_table if t not in schema.tables)
+    if missing:
+        raise DriftError(f"semantics.yaml: tables not in the database {source.name}: {missing}")
+    classes: dict[str, OntClass] = {}
+    for table, t in schema.tables.items():
+        name = by_table.get(table, _class_name(table))
+        meta = sem_classes.get(name, {})
+        if not t.key:
+            raise DriftError(f"table {table} has no UNIQUE business key")
+        props = {c.name: Prop(c.name, c.type, c.required, c.allowed, c.pattern, c.min, c.max)
+                 for c in t.columns.values()}
         classes[name] = OntClass(
-            name=name, table=c["table"], description=c.get("description", ""), key=c["key"],
-            props=props, aliases=[a.lower() for a in c.get("aliases", [])], action=c.get("action"),
+            name=name, table=table, description=meta.get("description", ""), key=list(t.key), props=props,
+            aliases=[a.lower() for a in meta.get("aliases", [table.replace("_", " ")])], action=meta.get("action"),
         )
-    relations = [Relation(name=r["name"], src=r["from"], dst=r["to"], fields=r["fields"],
-                          required=r.get("required", True)) for r in raw["relations"]]
-    ont = Ontology(classes, relations, raw.get("taxonomies", {}), raw.get("reference", {}),
-                   raw.get("rules", []), raw["profile"], raw.get("extensions", {}))
+    cls_of = {c.table: n for n, c in classes.items()}
+
+    # ---- relations: foreign keys from the DB, names from semantics ---------------------------
+    names = dict(sem.get("relations", {}))
+    relations: list[Relation] = []
+    for t in schema.tables.values():
+        for fk in t.foreign_keys:
+            src, dst = cls_of[t.name], cls_of[fk.ref_table]
+            key = f"{src}.{','.join(fk.columns)}"
+            relations.append(Relation(name=names.pop(key, f"REFERENCES_{dst.upper()}"), src=src, dst=dst,
+                                      fields=dict(fk.columns), required=fk.required))
+    if names:
+        raise DriftError(f"semantics.yaml: relations with no matching foreign key in the database: {sorted(names)}")
+
+    # ---- profile view lives in the DB --------------------------------------------------------
+    profile = dict(sem["profile"])
+    if profile["view"] not in schema.views:
+        raise DriftError(f"profile view {profile['view']} is not in the database")
+    profile["sql"] = schema.views[profile["view"]]
+
+    ont = Ontology(classes, relations, sem.get("taxonomies", {}), sem.get("reference", {}), sem.get("rules", []),
+                   profile, sem.get("extensions", {}), schema.ddl, str(source))
     _check(ont)
     return ont
 
 
+def _check_sql(ont: Ontology) -> None:
+    """Every rule and case-kind SQL must compile against the database (catches renamed or missing columns)."""
+    con = sqlite3.connect(":memory:")
+    try:
+        for stmt in ont.ddl():
+            con.execute(stmt)
+        checks = [(r["id"], r["sql"]) for r in ont.rules]
+        checks += [(k, v["check_sql"]) for k, v in ont.case_kinds().items()]
+        for ident, sql in checks:
+            try:
+                con.execute("EXPLAIN " + sql)
+            except sqlite3.Error as e:
+                raise DriftError(f"{ident}: SQL does not match the database: {e}") from None
+    finally:
+        con.close()
+
+
 def _check(ont: Ontology) -> None:
-    """Fail fast if the ontology contradicts itself."""
+    """Fail fast if the semantics contradict the database or themselves."""
+    for cls in {**ont.taxonomies, **ont.reference}:
+        if cls not in ont.classes:
+            raise DriftError(f"reference data for unknown class {cls}")
+    _check_sql(ont)
     for r in ont.relations:
         for end in (r.src, r.dst):
             if end not in ont.classes:

@@ -1,0 +1,20 @@
+name: Python Tests
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:            # "Run workflow" button in the Actions tab
+
+jobs:
+  test:
+    runs-on: ubuntu-latest      # free Linux machine from GitHub
+    steps:
+      - uses: actions/checkout@v4          # 1. download the code
+
+      - uses: actions/setup-python@v5      # 2. install Python
+        with:
+          python-version: '3.12'
+
+      - run: pip install -r requirements.txt   # 3. install libraries
+
+      - run: pytest -v                     # 4. run the tests
